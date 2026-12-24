@@ -35,6 +35,15 @@ benchguard sample                                 # what can this machine even r
 
 No runtime dependencies. Python 3.9 and up.
 
+```bash
+pip install benchguard
+```
+
+The Action's inputs, outputs and runner support are in
+[docs/github-action.md](https://github.com/manunicholasjacob/benchguard/blob/main/docs/github-action.md), with a copyable workflow in
+[examples/workflows/benchmark.yml](https://github.com/manunicholasjacob/benchguard/blob/main/examples/workflows/benchmark.yml). Changes are listed in
+[CHANGELOG.md](https://github.com/manunicholasjacob/benchguard/blob/main/CHANGELOG.md).
+
 ## What it checks, and why each one is here
 
 Each check exists because its absence produced a wrong number in a real study. The magnitudes
@@ -93,7 +102,7 @@ flaky runner gets mistaken for a regression.
 
 ## Status
 
-Early. The library, the CLI, the pytest plugin and the Action all work and are covered by 68
+Early. The library, the CLI, the pytest plugin and the Action all work and are covered by 72
 tests that run on any platform, because every probe reads from a relocatable filesystem root and
 the fixtures are real captures. The checks themselves are Linux, which is where CI runs.
 

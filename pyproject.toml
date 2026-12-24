@@ -1,23 +1,30 @@
 [build-system]
-requires = ["setuptools>=62.3"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "benchguard"
-version = "0.1.0"
+version = "0.2.0"
 description = "Decide whether a performance measurement was valid, and say why when it was not"
 readme = "README.md"
 requires-python = ">=3.9"
-license = { text = "MIT-0" }
+license = "MIT-0"
+license-files = ["LICENSE"]
 authors = [{ name = "Manu Nicholas Jacob", email = "manunicholasjacob@gmail.com" }]
-keywords = ["benchmark", "performance", "cgroup", "throttling", "reproducibility", "ci"]
+keywords = ["benchmark", "performance", "cgroup", "throttling", "reproducibility", "ci",
+            "github-actions", "pytest"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
     "Intended Audience :: Science/Research",
+    "Framework :: Pytest",
     "Operating System :: POSIX :: Linux",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
     "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Topic :: Software Development :: Testing",
     "Topic :: System :: Benchmark",
@@ -26,6 +33,13 @@ dependencies = []
 
 [project.optional-dependencies]
 test = ["pytest>=7"]
+
+[project.urls]
+Homepage = "https://github.com/manunicholasjacob/benchguard"
+Documentation = "https://github.com/manunicholasjacob/benchguard#readme"
+"GitHub Action" = "https://github.com/manunicholasjacob/benchguard/blob/main/docs/github-action.md"
+Issues = "https://github.com/manunicholasjacob/benchguard/issues"
+Changelog = "https://github.com/manunicholasjacob/benchguard/blob/main/CHANGELOG.md"
 
 [project.scripts]
 benchguard = "benchguard.cli:main"

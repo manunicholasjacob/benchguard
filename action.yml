@@ -55,11 +55,23 @@ runs:
     # broke on the first real command that contained a double quote, and the same
     # substitution is the documented GitHub Actions script-injection vector: an
     # input is attacker-controlled on a pull_request trigger.
+    # benchguard is installed into its own virtual environment and called by absolute
+    # path. Two reasons: Ubuntu 24.04 and later refuse a plain `pip install` into the
+    # system Python (PEP 668), and putting the venv on PATH would change which
+    # `python` the benchmark itself runs with. benchguard has no dependencies, so the
+    # interpreter it runs under does not matter to the measurement.
     - name: Install benchguard
+      id: install
       shell: bash
       env:
         BG_ACTION_PATH: ${{ github.action_path }}
-      run: python -m pip install --quiet --disable-pip-version-check "$BG_ACTION_PATH"
+      run: |
+        py=$(command -v python3 || command -v python)
+        venv="$RUNNER_TEMP/benchguard-venv"
+        "$py" -m venv "$venv"
+        if [ -x "$venv/bin/python" ]; then bin="$venv/bin"; else bin="$venv/Scripts"; fi
+        "$bin/python" -m pip install --quiet --disable-pip-version-check "$BG_ACTION_PATH"
+        echo "bin=$bin" >> "$GITHUB_OUTPUT"
 
     - name: Run and judge
       id: guard
@@ -71,6 +83,7 @@ runs:
         BG_WARN_ONLY: ${{ inputs.warn-only }}
         BG_FRACTION: ${{ inputs.competing-fraction }}
         BG_RECORD: ${{ inputs.record }}
+        BG_BIN: ${{ steps.install.outputs.bin }}
       run: |
         set +e
         args=(run)
@@ -78,16 +91,36 @@ runs:
         [ "$BG_STRICT" = "true" ] && args+=(--strict)
         [ -n "$BG_RECORD" ] && args+=(--json "$BG_RECORD")
         [ -n "$BG_FRACTION" ] && args+=(--competing-fraction "$BG_FRACTION")
-        benchguard "${args[@]}" -- bash -c "$BG_RUN"
+        "$BG_BIN/benchguard" "${args[@]}" -- bash -c "$BG_RUN"
         code=$?
         echo "record=$BG_RECORD" >> "$GITHUB_OUTPUT"
+        # The one-line verdict, rebuilt from the record when there is one.
+        verdict=""
+        if [ -n "$BG_RECORD" ] && [ -f "$BG_RECORD" ]; then
+          verdict=$("$BG_BIN/python" - "$BG_RECORD" "$BG_STRICT" <<'PY'
+        import json, sys
+        findings = json.load(open(sys.argv[1], encoding="utf-8"))["findings"]
+        fail = [f["detail"] for f in findings if f["outcome"] == "fail"]
+        unknown = [f["detail"] for f in findings if f["outcome"] == "unknown"]
+        passed = sum(f["outcome"] == "pass" for f in findings)
+        if fail:
+            print("INVALID: " + "; ".join(fail))
+        elif sys.argv[2] == "true" and unknown:
+            print("NOT PROVEN: " + "; ".join(unknown))
+        else:
+            tail = " (%d check%s could not run)" % (
+                len(unknown), "" if len(unknown) == 1 else "s") if unknown else ""
+            print("valid: %d check%s passed%s" % (passed, "" if passed == 1 else "s", tail))
+        PY
+          )
+        fi
         # 90 and 91 are benchguard's own verdicts; anything else is the benchmark's exit code
         if [ "$code" -eq 90 ] || [ "$code" -eq 91 ]; then
           echo "valid=false" >> "$GITHUB_OUTPUT"
-          echo "summary=the measurement ran but its machine state invalidates it" >> "$GITHUB_OUTPUT"
+          echo "summary=${verdict:-the measurement ran but its machine state invalidates it}" >> "$GITHUB_OUTPUT"
           if [ "$BG_WARN_ONLY" = "true" ]; then exit 0; fi
           exit "$code"
         fi
         echo "valid=true" >> "$GITHUB_OUTPUT"
-        echo "summary=measurement valid" >> "$GITHUB_OUTPUT"
+        echo "summary=${verdict:-measurement valid}" >> "$GITHUB_OUTPUT"
         exit "$code"

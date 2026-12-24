@@ -1,0 +1,56 @@
+# Copy to .github/workflows/benchmark.yml in your repository.
+#
+# Runs your benchmark under benchguard. The job fails with exit code 90 when the
+# machine state made the number meaningless (CPU quota throttling, thermal
+# throttling, major page faults, competing load), and with your benchmark's own
+# exit code when the benchmark itself failed. The provenance record is kept as an
+# artifact next to the result it describes.
+name: benchmark
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: pip install -e . pytest pytest-benchmark
+
+      - name: Benchmark, guarded
+        id: guard
+        uses: manunicholasjacob/benchguard@v0
+        with:
+          run: pytest tests/benchmarks -q --benchmark-json=benchmark.json
+          threads: 4
+          # Hosted runners expose cgroup v2, so the quota checks run there, but they
+          # usually expose no thermal counters, so those come back "unknown". With
+          # strict: true an unknown check fails the job (exit 91). Turn it on only on a
+          # runner where `benchguard sample` shows every check you rely on.
+          strict: false
+          record: benchguard.json
+
+      - name: Keep the result and the conditions it was taken under
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark
+          path: |
+            benchmark.json
+            benchguard.json
+
+      - name: Verdict
+        if: always()
+        env:
+          VALID: ${{ steps.guard.outputs.valid }}
+          SUMMARY: ${{ steps.guard.outputs.summary }}
+        run: echo "valid=$VALID  $SUMMARY"
