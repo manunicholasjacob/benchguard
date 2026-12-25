@@ -28,6 +28,11 @@ PASS = "pass"
 FAIL = "fail"
 UNKNOWN = "unknown"
 
+# Above these shares a counter fails the run. Below them, and above zero, the outcome is
+# UNKNOWN: a small count can be harmless, but the counter alone cannot show that it was.
+THROTTLED_FRACTION = 0.25   # of the scheduling periods in the measurement
+FAULT_FRACTION = 0.10       # major faults, as a share of peak resident pages
+
 
 @dataclass
 class Finding:
@@ -85,13 +90,21 @@ def _delta(before: Reading, after: Reading) -> Optional[float]:
 
 def evaluate(before: Dict[str, Reading], after: Dict[str, Reading],
              duration_s: float = 0.0, threads: Optional[int] = None,
-             competing_fraction: float = 0.10) -> Verdict:
+             competing_fraction: float = 0.10,
+             throttled_fraction: float = THROTTLED_FRACTION,
+             fault_fraction: float = FAULT_FRACTION) -> Verdict:
     """Compare two samples taken around a measurement.
 
     `competing_fraction` is the share of machine busy time that may belong to other processes
     before the measurement is called contaminated. It defaults to 10%, well under the 32% that
     a single background compilation job cost in the case this check exists for, and above the
     couple of percent that normal daemon noise produces.
+
+    `throttled_fraction` is the share of scheduling periods the cgroup may be throttled in, and
+    `fault_fraction` the number of major faults relative to the pages of peak resident memory,
+    before the measurement fails. A non-zero count at or under the limit is UNKNOWN, so it is
+    reported, and `strict` still rejects it. When the denominator is not available, any
+    non-zero count fails.
     """
     v = Verdict(duration_s=duration_s)
 
@@ -106,11 +119,25 @@ def evaluate(before: Dict[str, Reading], after: Dict[str, Reading],
     else:
         d = _delta(b, a) or 0.0
         n = (a.extra.get("nr_throttled", 0.0) - b.extra.get("nr_throttled", 0.0))
-        if d > 0:
-            share = (d / 1e6) / duration_s * 100 if duration_s > 0 else float("nan")
-            add("cgroup_cpu_throttle", FAIL,
-                "the cgroup was CPU-throttled for %.0f us across %.0f periods during the "
-                "measurement (%.1f%% of its wall clock)" % (d, n, share), d, "us")
+        periods = (a.extra.get("nr_periods", 0.0) - b.extra.get("nr_periods", 0.0))
+        if d > 0 or n > 0:
+            # throttled_usec adds up over CPUs, so it can exceed the wall clock of a threaded
+            # run. The share of periods cannot, which is why the limit is set on that.
+            if periods > 0:
+                share = n / periods
+                what = ("the cgroup was CPU-throttled in %.0f of %.0f scheduling periods (%.0f%%) "
+                        "during the measurement, %.0f us summed over CPUs"
+                        % (n, periods, share * 100, d))
+            else:
+                share = None
+                what = ("the cgroup was CPU-throttled in %.0f scheduling periods during the "
+                        "measurement, %.0f us summed over CPUs" % (n, d))
+            if share is not None and share <= throttled_fraction:
+                add("cgroup_cpu_throttle", UNKNOWN,
+                    what + "; at or under the %.0f%% limit, so the effect on the number is not "
+                    "known" % (throttled_fraction * 100), d, "us")
+            else:
+                add("cgroup_cpu_throttle", FAIL, what, d, "us")
         else:
             add("cgroup_cpu_throttle", PASS, "no CPU quota throttling during the measurement", 0.0, "us")
 
@@ -200,9 +227,18 @@ def evaluate(before: Dict[str, Reading], after: Dict[str, Reading],
     else:
         d = _delta(b, a) or 0.0
         if d > 0:
-            add("major_faults", FAIL,
-                "%.0f major page faults during the measurement: it waited on storage, so it is "
-                "timing the page cache as well as the work" % d, d, "faults")
+            pages = a.extra.get("peak_rss_pages", 0.0)
+            if pages > 0 and d / pages <= fault_fraction:
+                add("major_faults", UNKNOWN,
+                    "%.0f major page faults during the measurement, %.1f%% of its peak memory in "
+                    "pages: it waited on storage, which may be the data loading once or being "
+                    "read again" % (d, 100 * d / pages), d, "faults")
+            else:
+                add("major_faults", FAIL,
+                    "%.0f major page faults during the measurement%s: it waited on storage, so "
+                    "it is timing the page cache as well as the work"
+                    % (d, ", %.0f%% of its peak memory in pages" % (100 * d / pages)
+                       if pages > 0 else ""), d, "faults")
         else:
             add("major_faults", PASS, "no major page faults during the measurement", 0.0, "faults")
 

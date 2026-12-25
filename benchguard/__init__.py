@@ -14,7 +14,7 @@ number somewhere, and the magnitude in each docstring is the measured cost of ig
 from .probes import ALL_PROBES, Reading, sample_all
 from .verdict import FAIL, PASS, UNKNOWN, Finding, Verdict, evaluate, guard
 
-__version__ = "0.2.0"
+__version__ = "0.2.1"
 
 __all__ = [
     "guard", "evaluate", "sample_all", "Verdict", "Finding", "Reading",

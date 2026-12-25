@@ -51,10 +51,10 @@ of repeated runs.
 
 | Check | Fails when | Why that number |
 |---|---|---|
-| **CPU quota throttling** | `cpu.stat` `throttled_usec` rose during the measurement | The kernel stopped the benchmark because it had used up its CPU quota. This check is strict: any throttling fails. A run with only brief throttling can lose no measurable speed and will still fail (see Known gaps). |
+| **CPU quota throttling** | the cgroup was throttled in more than 25% of its scheduling periods | The kernel stopped the benchmark because it had used up its CPU quota. Brief throttling can cost no measurable speed, so a smaller share is reported as `unknown`. |
 | **Quota against threads** | the thread count exceeds the quota in cores | This is the configuration that produces the throttling above, so it turns "it was throttled" into "it was throttled because you asked for more threads than cores". |
 | **Thermal throttling** | core or package throttle counters rose, or the Pi firmware reports a new throttling or under-voltage condition | Self-evident once seen, and invisible otherwise. One question with two sources, because no machine has both: x86 exposes the sysfs counters and has no `vcgencmd`, and a Pi 5 has `vcgencmd` and no `thermal_throttle` directory at all. |
-| **Major page faults** | the process tree took any during the measurement | Part of the run waited on storage. This check is strict: any major fault fails. A run that only loads its data once and then computes from memory will also fail unless the load happens before the measured region (see Known gaps). |
+| **Major page faults** | the process tree took more major faults than 10% of its peak memory in pages | Part of the run waited on storage. Loading the data once also causes faults, so a smaller count is reported as `unknown`. |
 | **Competing load** | more than 10% of machine busy time belonged to processes outside this one and its children | A phone left idle and charging ran background application compilation during a measurement, cost 32% of a memory-bandwidth ceiling, and **every scatter-based health check on that run passed**. That case is why this check exists, but benchguard was not running at the time, so whether the 10% threshold would have caught it is unknown. |
 | **Scaling governor** | cores disagree, or it is not pinned | A 37.5% clock cut cost 29 to 39%, so an unpinned clock makes the result a property of the scheduler. |
 
@@ -109,7 +109,7 @@ the fixtures are real captures. The checks themselves are Linux, which is where 
 CI does not only run those tests. It also uses the Action on this repository twice: once on a
 quiet runner, where the verdict must come back valid, and once under
 `systemd-run --scope -p CPUQuota=5%`, where it must exit 90. A gate that has never been shown to
-fire is not a gate. That second job reports 95% of wall clock throttled under a 0.05 core quota
+fire is not a gate. That second job is throttled in most of its scheduling periods under a 0.05 core quota
 set in a descendant cgroup, which is the part no fixture can establish.
 
 It earned its place immediately. The first run found that the competing-load probe read
@@ -118,10 +118,11 @@ work in a child: every real command-line run was being rejected as contaminated 
 processes" that were its own benchmark. The unit suite could not have caught it, because the
 fake machines wrote the numbers the probe expected to read.
 
-Known gaps: the quota and major-fault checks use a zero threshold, so they can reject a good run. In
-one test, brief throttling cost no measurable speed. In another, the major faults were consistent
-with loading the model once. Read a failure from either check as a reason to look at the run. It
-does not prove that the number is wrong. macOS has no equivalent of most of these and is not
+Known gaps: the 25% and 10% limits come from a small number of measured runs, so treat them as
+defaults. In those runs, throttling in a small share of periods cost no measurable speed and
+throttling in nearly all of them always did; nothing in between was tested. Throttling is read from the benchmark's own cgroup, so a quota
+set only on a parent cgroup is seen by the thread check but not by the throttling check. macOS has
+no equivalent of most of these and is not
 attempted; the competing-load threshold is a default, not a law. Raspberry Pi throttling used to
 be listed here as unavailable and now is not, because `vcgencmd get_throttled` is read, its
 sticky bits are compared across the measurement so only a condition that arose during the run

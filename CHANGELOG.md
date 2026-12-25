@@ -5,7 +5,24 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Until 1.0, a minor version may
 change behaviour; every such change is listed here.
 
-## [0.2.0] - unreleased
+## [0.2.1] - 2026-12-25
+
+### Changed
+- CPU quota throttling fails a run only when more than 25% of its scheduling periods were
+  throttled, and major page faults only above 10% of peak resident memory in pages. Before,
+  any non-zero count failed, which rejected good runs. A smaller non-zero count is now
+  reported as `unknown`: it passes by default and `--strict` still rejects it. `evaluate()`
+  takes both limits as arguments. If the denominator cannot be read, any non-zero count
+  still fails.
+- The throttling message gives the share of scheduling periods. The old "% of its wall clock"
+  could pass 100% for a threaded run, because the kernel sums throttled time over CPUs.
+
+### Fixed
+- The README and docstrings described what three checks show incorrectly: the major-fault
+  example was a good run, throttling does not always cost speed, and the competing-load check
+  was not running in the phone case it cites.
+
+## [0.2.0] - 2026-12-24
 
 The first release on PyPI. The `v0.1.0` tag predates the fixes below and was never
 published as a package, so the package starts at 0.2.0.

@@ -106,8 +106,9 @@ class CgroupProbe(Probe):
 class CgroupCpuThrottle(CgroupProbe):
     """cgroup v2 `cpu.stat`: how long the kernel refused to schedule us.
 
-    The verdict fails on any non-zero delta. That is strict: a run with only brief throttling
-    can lose no measurable speed and still fail, so a failure is a reason to look at the run.
+    The verdict is set on the share of scheduling periods that were throttled, because brief
+    throttling can cost no measurable speed. This reads the benchmark's own cgroup; the counter
+    of a parent cgroup that carries the quota is not read.
     """
 
     name = "cgroup_cpu_throttle"
@@ -342,8 +343,10 @@ class ScalingGovernor(Probe):
 class MajorFaults(Probe):
     """Major page faults taken by this process and by the children it reaped.
 
-    Major faults mean the process waited on storage. The verdict fails on any non-zero count.
-    That is strict: faults from loading the data once, inside the measured region, also fail.
+    Major faults mean the process waited on storage. Loading the data once also causes them,
+    so the count is judged against peak resident memory, taken from getrusage. That call reads
+    the live kernel, so it is skipped when the filesystem root has been relocated, and any
+    non-zero count then fails.
 
     majflt (field 12) covers this process; cmajflt (field 13) covers children it has waited
     for. `benchguard run` does all of its work in a child, so without cmajflt the headline use
@@ -370,8 +373,22 @@ class MajorFaults(Probe):
             cmajflt = float(fields[10])
         except (IndexError, ValueError):
             return Reading.missing(self.name, "/proc/self/stat too short for majflt")
-        return Reading(name=self.name, value=majflt + cmajflt, unit="faults",
-                       extra={"self": majflt, "children": cmajflt})
+        extra = {"self": majflt, "children": cmajflt}
+        pages = self._peak_rss_pages()
+        if pages:
+            extra["peak_rss_pages"] = pages
+        return Reading(name=self.name, value=majflt + cmajflt, unit="faults", extra=extra)
+
+    def _peak_rss_pages(self) -> Optional[float]:
+        if self.root != "/":
+            return None
+        try:
+            import resource
+            peak_kib = max(resource.getrusage(who).ru_maxrss
+                           for who in (resource.RUSAGE_SELF, resource.RUSAGE_CHILDREN))
+            return peak_kib * 1024.0 / os.sysconf("SC_PAGE_SIZE")
+        except (ImportError, AttributeError, OSError, ValueError):
+            return None
 
 
 class CompetingLoad(Probe):

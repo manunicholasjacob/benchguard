@@ -153,7 +153,7 @@ def test_cpu_throttling_fails_and_quantifies_itself(tmp_path):
     assert outcome(v, "cgroup_cpu_throttle") == FAIL
     detail = v.failures[0].detail
     assert "250000 us" in detail.replace(",", "") or "250000" in detail
-    assert "25.0%" in detail, detail      # 0.25 s of a 1 s measurement
+    assert "5 scheduling periods" in detail, detail
     assert not v.ok()
 
 
