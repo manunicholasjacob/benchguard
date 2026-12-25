@@ -46,16 +46,16 @@ The Action's inputs, outputs and runner support are in
 
 ## What it checks, and why each one is here
 
-Each check exists because its absence produced a wrong number in a real study. The magnitudes
-are measured, not illustrative.
+Each check looks at a machine condition that can change a timing without showing up in the scatter
+of repeated runs.
 
 | Check | Fails when | Why that number |
 |---|---|---|
-| **CPU quota throttling** | `cpu.stat` `throttled_usec` rose during the measurement | A binding CPU quota costs about 50% of throughput on Cortex-A76 and about 64% on x86, and the throttle counters rise monotonically with the loss. A non-zero delta is not a risk of an effect, it is the effect. |
+| **CPU quota throttling** | `cpu.stat` `throttled_usec` rose during the measurement | The kernel stopped the benchmark because it had used up its CPU quota. This check is strict: any throttling fails. A run with only brief throttling can lose no measurable speed and will still fail (see Known gaps). |
 | **Quota against threads** | the thread count exceeds the quota in cores | This is the configuration that produces the throttling above, so it turns "it was throttled" into "it was throttled because you asked for more threads than cores". |
 | **Thermal throttling** | core or package throttle counters rose, or the Pi firmware reports a new throttling or under-voltage condition | Self-evident once seen, and invisible otherwise. One question with two sources, because no machine has both: x86 exposes the sysfs counters and has no `vcgencmd`, and a Pi 5 has `vcgencmd` and no `thermal_throttle` directory at all. |
-| **Major page faults** | the process tree took any during the measurement | A run that took 11,404 major faults on a 272,000-page model was timing the page cache, not the model, and the wall-clock variance did not show it. |
-| **Competing load** | more than 10% of machine busy time belonged to processes outside this one and its children | A phone left idle and charging ran background application compilation during a measurement, cost 32% of a memory-bandwidth ceiling, and **every scatter-based health check on that run passed**. Load average cannot see this; it is a decayed average. The process table can. |
+| **Major page faults** | the process tree took any during the measurement | Part of the run waited on storage. This check is strict: any major fault fails. A run that only loads its data once and then computes from memory will also fail unless the load happens before the measured region (see Known gaps). |
+| **Competing load** | more than 10% of machine busy time belonged to processes outside this one and its children | A phone left idle and charging ran background application compilation during a measurement, cost 32% of a memory-bandwidth ceiling, and **every scatter-based health check on that run passed**. That case is why this check exists, but benchguard was not running at the time, so whether the 10% threshold would have caught it is unknown. |
 | **Scaling governor** | cores disagree, or it is not pinned | A 37.5% clock cut cost 29 to 39%, so an unpinned clock makes the result a property of the scheduler. |
 
 ## Three outcomes, and the third is the point
@@ -118,7 +118,10 @@ work in a child: every real command-line run was being rejected as contaminated 
 processes" that were its own benchmark. The unit suite could not have caught it, because the
 fake machines wrote the numbers the probe expected to read.
 
-Known gaps, stated rather than hidden: macOS has no equivalent of most of these and is not
+Known gaps: the quota and major-fault checks use a zero threshold, so they can reject a good run. In
+one test, brief throttling cost no measurable speed. In another, the major faults were consistent
+with loading the model once. Read a failure from either check as a reason to look at the run. It
+does not prove that the number is wrong. macOS has no equivalent of most of these and is not
 attempted; the competing-load threshold is a default, not a law. Raspberry Pi throttling used to
 be listed here as unavailable and now is not, because `vcgencmd get_throttled` is read, its
 sticky bits are compared across the measurement so only a condition that arose during the run

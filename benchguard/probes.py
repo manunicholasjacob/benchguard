@@ -106,10 +106,8 @@ class CgroupProbe(Probe):
 class CgroupCpuThrottle(CgroupProbe):
     """cgroup v2 `cpu.stat`: how long the kernel refused to schedule us.
 
-    This is the check with the largest measured magnitude behind it. A CPU quota that binds
-    costs roughly half of throughput on Cortex-A76 and roughly two thirds on x86, and the
-    throttle counters rise monotonically with the loss, so a non-zero delta here is not a
-    warning about a possible effect, it is the effect.
+    The verdict fails on any non-zero delta. That is strict: a run with only brief throttling
+    can lose no measurable speed and still fail, so a failure is a reason to look at the run.
     """
 
     name = "cgroup_cpu_throttle"
@@ -344,9 +342,8 @@ class ScalingGovernor(Probe):
 class MajorFaults(Probe):
     """Major page faults taken by this process and by the children it reaped.
 
-    Major faults mean the measurement waited on storage. On a 272,000-page model a run that
-    took 11,404 of them is not measuring the model, it is measuring the page cache, and the
-    difference does not show up in wall-clock variance in any way an eye can catch.
+    Major faults mean the process waited on storage. The verdict fails on any non-zero count.
+    That is strict: faults from loading the data once, inside the measured region, also fail.
 
     majflt (field 12) covers this process; cmajflt (field 13) covers children it has waited
     for. `benchguard run` does all of its work in a child, so without cmajflt the headline use
